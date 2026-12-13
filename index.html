@@ -1,0 +1,2884 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Аквариум — процедурная сцена</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #eaf6f8;
+    --muted: rgba(212, 235, 242, 0.62);
+    --faint: rgba(212, 235, 242, 0.38);
+    --line: rgba(160, 220, 240, 0.16);
+    --line-strong: rgba(127, 224, 208, 0.42);
+    --glass: rgba(8, 22, 29, 0.58);
+    --accent: #7fe0d0;
+    --warm: #ffc477;
+    --danger: #ff8f7a;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #03090d;
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+  #scene {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    outline: none;
+  }
+  #scene.feed-mode { cursor: crosshair; }
+
+  /* ── бренд ─────────────────────────────────────────────── */
+  #brand {
+    position: fixed;
+    top: 20px;
+    left: 22px;
+    z-index: 6;
+    pointer-events: none;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.65);
+  }
+  #brand h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+  }
+  #brand p {
+    margin: 3px 0 0;
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── стеклянные панели ─────────────────────────────────── */
+  .glass {
+    background: linear-gradient(158deg, rgba(17, 42, 52, 0.74), rgba(5, 15, 20, 0.62));
+    border: 1px solid var(--line);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.2);
+  }
+
+  #panel {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 12;
+    width: 316px;
+    max-height: calc(100vh - 36px);
+    overflow-y: auto;
+    padding: 16px 16px 14px;
+    border-radius: var(--radius);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(127, 224, 208, 0.3) transparent;
+  }
+  #panel::-webkit-scrollbar { width: 6px; }
+  #panel::-webkit-scrollbar-thumb { background: rgba(127, 224, 208, 0.28); border-radius: 3px; }
+
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .panel-head h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+  .seed {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .control { margin: 12px 0; }
+  .control .row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .control label, .control .label {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .control output {
+    font-size: 11.5px;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--accent);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: rgba(0, 0, 0, 0.22);
+  }
+  .seg button {
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    letter-spacing: 0.02em;
+  }
+  .seg button.active {
+    background: rgba(127, 224, 208, 0.16);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px rgba(127, 224, 208, 0.32);
+  }
+
+  .rule {
+    height: 1px;
+    margin: 16px 0;
+    background: linear-gradient(90deg, transparent, var(--line), transparent);
+  }
+
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  button {
+    font: inherit;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    background: rgba(19, 45, 55, 0.62);
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 12.5px;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  }
+  button:hover {
+    background: rgba(31, 70, 84, 0.72);
+    border-color: rgba(127, 224, 208, 0.34);
+  }
+  button:active { transform: translateY(1px); }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button[aria-pressed="true"] {
+    background: rgba(127, 224, 208, 0.18);
+    border-color: var(--line-strong);
+  }
+  button.primary {
+    background: linear-gradient(135deg, rgba(127, 224, 208, 0.24), rgba(40, 140, 160, 0.22));
+    border-color: rgba(127, 224, 208, 0.5);
+  }
+  button.primary:hover {
+    background: linear-gradient(135deg, rgba(127, 224, 208, 0.32), rgba(40, 140, 160, 0.3));
+  }
+  button.ghost { background: transparent; color: var(--muted); }
+  button.wide { width: 100%; margin-top: 8px; }
+  button:disabled { opacity: 0.42; cursor: default; }
+
+  #panelToggle {
+    display: none;
+    position: fixed;
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    padding: 10px 15px;
+    border-radius: 999px;
+    background: rgba(12, 32, 40, 0.86);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  /* ── карточка рыбы ─────────────────────────────────────── */
+  #fishCard {
+    position: fixed;
+    left: 22px;
+    bottom: 22px;
+    z-index: 14;
+    width: 300px;
+    padding: 15px 16px 14px;
+    border-radius: 16px;
+    opacity: 0;
+    transform: translateY(12px);
+    pointer-events: none;
+    transition: opacity 0.28s ease, transform 0.28s ease;
+  }
+  #fishCard.open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  #fishCard::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    top: 0;
+    width: 42px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0.85;
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+  .species {
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  #fishCard h3 {
+    margin: 0 0 12px;
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  #fishCard dl { margin: 0; display: grid; gap: 7px; }
+  #fishCard dl div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 12.5px;
+  }
+  #fishCard dt { color: var(--faint); }
+  #fishCard dd { margin: 0; text-align: right; color: var(--ink); }
+  #fishCard .note {
+    margin: 12px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  button.icon {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1;
+  }
+
+  /* ── подсказка первого запуска ─────────────────────────── */
+  #hint {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(2, 8, 12, 0.5);
+    -webkit-backdrop-filter: blur(7px);
+    backdrop-filter: blur(7px);
+    transition: opacity 0.35s ease;
+  }
+  #hint.hidden {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+    transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+  }
+  .hint-card {
+    width: min(440px, 100%);
+    padding: 26px 26px 22px;
+    border-radius: 20px;
+    background: linear-gradient(160deg, rgba(19, 47, 58, 0.94), rgba(6, 17, 23, 0.94));
+    border: 1px solid var(--line);
+    box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6);
+  }
+  .hint-card h2 {
+    margin: 0 0 10px;
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .hint-card p {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .hint-card ul {
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 9px;
+  }
+  .hint-card li {
+    position: relative;
+    padding-left: 18px;
+    font-size: 12.8px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .hint-card li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.75;
+  }
+  .hint-actions { display: flex; gap: 10px; }
+  .hint-actions button { flex: 1; }
+
+  /* ── режим кормления и тосты ───────────────────────────── */
+  #feedBadge {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    z-index: 16;
+    transform: translate(-50%, -8px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 10px 9px 15px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: var(--ink);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    white-space: nowrap;
+  }
+  #feedBadge.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #feedBadge button { padding: 5px 10px; border-radius: 999px; font-size: 11.5px; }
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    z-index: 18;
+    transform: translate(-50%, 10px);
+    max-width: min(420px, calc(100vw - 32px));
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: rgba(8, 24, 31, 0.9);
+    border: 1px solid var(--line);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    font-size: 12.5px;
+    color: var(--muted);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    text-align: center;
+  }
+  #toast.open { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ── адаптив ───────────────────────────────────────────── */
+  @media (max-width: 820px) {
+    #brand { top: 14px; left: 14px; }
+    #brand h1 { font-size: 15px; letter-spacing: 0.13em; }
+    #brand p { font-size: 10.5px; }
+
+    #panelToggle { display: block; }
+    #panel {
+      top: auto;
+      right: 0;
+      left: 0;
+      bottom: 0;
+      width: auto;
+      max-height: min(70vh, 600px);
+      border-radius: 20px 20px 0 0;
+      border-bottom: 0;
+      padding: 16px 16px calc(66px + env(safe-area-inset-bottom, 0px));
+      transform: translateY(105%);
+      transition: transform 0.3s cubic-bezier(0.22, 0.7, 0.2, 1);
+      z-index: 19;
+    }
+    #panel.open { transform: none; }
+
+    #fishCard {
+      left: 12px;
+      right: 12px;
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+      width: auto;
+      max-width: 420px;
+      margin: 0 auto;
+    }
+    #feedBadge {
+      top: 12px;
+      max-width: calc(100vw - 24px);
+      font-size: 11.5px;
+    }
+    #toast { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+    .hint-card { padding: 22px 20px 18px; }
+    .hint-card h2 { font-size: 20px; }
+  }
+  @media (max-height: 520px) and (orientation: landscape) {
+    #panel { max-height: 82vh; }
+    #brand p { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #panel, #hint, #fishCard, #toast, #feedBadge, button { transition-duration: 0.01ms; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Трёхмерная сцена аквариума"></canvas>
+
+<header id="brand">
+  <h1>Аквариум</h1>
+  <p>процедурная сцена · <span id="brandSeed">seed 20261213</span></p>
+</header>
+
+<aside id="panel" class="glass" aria-label="Настройки аквариума">
+  <div class="panel-head">
+    <h2>Настройки</h2>
+    <span class="seed" id="seedLabel">seed 20261213</span>
+  </div>
+
+  <div class="control">
+    <div class="row">
+      <label for="brightness">Яркость</label>
+      <output id="brightnessOut" for="brightness">100%</output>
+    </div>
+    <input id="brightness" type="range" min="0" max="100" step="1" value="100">
+  </div>
+
+  <div class="control">
+    <div class="row">
+      <label for="speed">Скорость анимации</label>
+      <output id="speedOut" for="speed">1,0×</output>
+    </div>
+    <input id="speed" type="range" min="20" max="200" step="5" value="100">
+  </div>
+
+  <div class="control">
+    <div class="row"><span class="label">Освещение</span></div>
+    <div class="seg" role="group" aria-label="День или ночь">
+      <button id="dayBtn" class="active" aria-pressed="true">День</button>
+      <button id="nightBtn" aria-pressed="false">Ночь</button>
+    </div>
+  </div>
+
+  <div class="control">
+    <div class="row">
+      <label for="fishCount">Рыб в аквариуме</label>
+      <output id="fishCountOut" for="fishCount">8</output>
+    </div>
+    <input id="fishCount" type="range" min="3" max="16" step="1" value="8">
+  </div>
+
+  <div class="rule"></div>
+
+  <div class="btn-grid">
+    <button id="feedBtn" aria-pressed="false">Покормить</button>
+    <button id="soundBtn" aria-pressed="false">Звук выключен</button>
+    <button id="pauseBtn" aria-pressed="false">Пауза</button>
+    <button id="resetCamBtn">Сбросить камеру</button>
+  </div>
+
+  <button id="reseedBtn" class="primary wide">Перегенерировать аквариум</button>
+  <button id="helpBtn" class="ghost wide">Показать подсказки</button>
+</aside>
+
+<button id="panelToggle" aria-controls="panel" aria-expanded="false">Настройки</button>
+
+<div id="feedBadge" class="glass" role="status">
+  <span>Кормление включено — кликните по воде</span>
+  <button id="feedExit">Выйти</button>
+</div>
+
+<section id="fishCard" class="glass" aria-live="polite" aria-label="Карточка рыбы">
+  <div class="card-top">
+    <span id="fishSpecies" class="species">Вид</span>
+    <button id="fishClose" class="icon" aria-label="Закрыть карточку">×</button>
+  </div>
+  <h3 id="fishName">Имя</h3>
+  <dl>
+    <div><dt>Вид</dt><dd id="fishSpeciesText">—</dd></div>
+    <div><dt>Размер</dt><dd id="fishSize">—</dd></div>
+    <div><dt>Характер</dt><dd id="fishTemper">—</dd></div>
+  </dl>
+  <p class="note" id="fishNote">—</p>
+</section>
+
+<div id="hint" role="dialog" aria-modal="true" aria-labelledby="hintTitle">
+  <div class="hint-card">
+    <h2 id="hintTitle">Это живой аквариум</h2>
+    <p>Он собран целиком из кода: стекло, песок, рыбы, вода и звук рождаются при запуске. Ни одной готовой модели или картинки.</p>
+    <ul>
+      <li>Вращайте сцену мышью, приближайте колесом или двумя пальцами.</li>
+      <li>Нажмите на рыбу — откроется её карточка.</li>
+      <li>Включите «Покормить» и кликните по воде: стая подплывёт к корму.</li>
+      <li>Звук включается кнопкой в панели — по умолчанию он выключен.</li>
+    </ul>
+    <div class="hint-actions">
+      <button id="hintClose" class="primary">Понятно</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================
+// 1. КОНФИГУРАЦИЯ — все параметры сцены в одном месте
+// ============================================================
+const CONFIG = {
+  seed: 20261213,
+  tank: {
+    w: 10, h: 6, d: 6,
+    waterLevel: 5.28,
+    glassThickness: 0.06,
+    frame: 0.16,
+    baseHeight: 0.46
+  },
+  camera: {
+    fov: 48,
+    near: 0.1,
+    far: 90,
+    position: [11.2, 5.8, 13.0],
+    target: [0.9, 2.4, 0],
+    minDistance: 7.4,
+    maxDistance: 24,
+    fitWidth: 6.2,
+    fitMaxDistance: 34,
+    minPolar: 0.72,
+    maxPolar: 1.47,
+    minAzimuth: -0.92,
+    maxAzimuth: 0.92,
+    resetSpeed: 1.9
+  },
+  sand: { segmentsX: 88, segmentsZ: 72, amp: 0.24, freq: 0.46, baseHeight: 0.3, baseColor: 0xb39c76, darkColor: 0x6d5d46 },
+  rocks: { count: [7, 10], radius: [0.3, 0.85], detail: 1 },
+  plants: { tallCount: [18, 26], bushCount: [6, 9], maxHeight: 4.2 },
+  water: { fogDensity: 0.036, surfaceAlpha: 0.34, causticStrength: 0.9 },
+  fish: {
+    count: 8, min: 3, max: 16,
+    length: [0.82, 1.35],
+    height: [0.3, 0.46],
+    width: [0.17, 0.28],
+    speed: [0.85, 1.5],
+    waveK: 5.2,
+    waveAmp: [0.05, 0.085],
+    tailAmp: 1.55,
+    foodSense: 7.0,
+    eatRadius: 0.38,
+    turn: 2.4,
+    wallMargin: 1.0,
+    verticalMargin: 0.9
+  },
+  bubbles: { count: 64, size: [0.025, 0.075], speed: [0.32, 0.72], spread: 0.9 },
+  food: { perClick: 14, life: 26, fall: 0.42, size: [0.035, 0.06], eatRadius: 0.4 },
+  lighting: {
+    daySky: 0xbfe9ff, dayGround: 0x4c5848, daySun: 0xfff1d6,
+    nightSky: 0x24406e, nightGround: 0x090e14, nightSun: 0x8fb7ff,
+    daySunIntensity: 1.9, nightSunIntensity: 0.2,
+    dayHemi: 1.05, nightHemi: 0.26,
+    dayAmbient: 0.8, nightAmbient: 0.12,
+    dayPoint: 26, nightPoint: 46,
+    fogDay: 0x0d3d4c, fogNight: 0x04121c,
+    bgDay: 0x071a22, bgNight: 0x02080d
+  },
+  palettes: [
+    { body: 0xf08a3c, belly: 0xffd27a, fin: 0xd9582a, accent: 0xffb066 },
+    { body: 0x3f8fd8, belly: 0xa8e6ff, fin: 0x1f5fa8, accent: 0x7fd0ff },
+    { body: 0xd8546a, belly: 0xffc2c9, fin: 0x8f2f4a, accent: 0xff8fa3 },
+    { body: 0xc9d84a, belly: 0xf4f8b0, fin: 0x6f8f2a, accent: 0xe8f07a },
+    { body: 0x8a7fd0, belly: 0xe6e0ff, fin: 0x4f3f8f, accent: 0xb8aaff },
+    { body: 0x9fb8c8, belly: 0xeaf6ff, fin: 0x5f7f96, accent: 0xcfe6f2 },
+    { body: 0x3a3f4a, belly: 0xff6b5a, fin: 0x1f222a, accent: 0xff8f7a }
+  ],
+  names: {
+    syllables: ['Лу', 'Мо', 'Ти', 'Ри', 'Кай', 'Нэ', 'Со', 'Фа', 'Ми', 'Яр', 'Ол', 'Вэ', 'Шу', 'Тэ', 'Го', 'Ли', 'Ай', 'До'],
+    species: [
+      'Лунная тетра', 'Коралловый гуппи', 'Стеклянный барбус', 'Изумрудный данио',
+      'Сумеречный неон', 'Песчаный сомик', 'Бирюзовый петушок', 'Золотой скалярий',
+      'Хрустальный лабиринт', 'Медный расбора'
+    ],
+    tempers: ['любопытный', 'стеснительный', 'вальяжный', 'непоседливый', 'задумчивый', 'дерзкий', 'ласковый', 'осторожный', 'философский'],
+    notes: [
+      'Любит держаться у стекла и провожать взглядом каждого гостя.',
+      'Плавает кругами, будто что-то ищет на дне.',
+      'Первым бросается к корму и никогда не уступает.',
+      'Предпочитает тень водорослей и громкие звуки не одобряет.',
+      'Иногда замирает у поверхности и смотрит на свет.',
+      'Обожает течение от пузырьков и купается в нём.',
+      'Держится в стороне от стаи, но всегда возвращается.'
+    ]
+  },
+  audio: {
+    master: 0.42,
+    hum: 0.16,
+    water: 0.1,
+    bubbleEvery: [2.2, 5.6],
+    clickGain: 0.16
+  }
+};
+
+// ============================================================
+// 2. УТИЛИТЫ: детерминированный PRNG, шум, математика
+// ============================================================
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeRng(seed) {
+  const next = mulberry32(seed);
+  return {
+    next,
+    range: (min, max) => min + (max - min) * next(),
+    int: (min, max) => Math.floor(min + (max - min + 1) * next()),
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    chance: (p) => next() < p,
+    sign: () => (next() < 0.5 ? -1 : 1)
+  };
+}
+
+// Классический 2D-шум Перлина с таблицей перестановок из PRNG.
+function makeNoise2D(rng) {
+  const p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+  }
+  const perm = new Uint8Array(512);
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const grad = (h, x, y) => {
+    switch (h & 3) {
+      case 0: return x + y;
+      case 1: return -x + y;
+      case 2: return x - y;
+      default: return -x - y;
+    }
+  };
+
+  return function noise2(x, y) {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const X = xi & 255;
+    const Y = yi & 255;
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = fade(xf);
+    const v = fade(yf);
+    const aa = perm[perm[X] + Y];
+    const ab = perm[perm[X] + Y + 1];
+    const ba = perm[perm[X + 1] + Y];
+    const bb = perm[perm[X + 1] + Y + 1];
+    const x1 = mix(grad(aa, xf, yf), grad(ba, xf - 1, yf), u);
+    const x2 = mix(grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1), u);
+    return mix(x1, x2, v);
+  };
+}
+
+function fbm2(noise, x, y, octaves = 4, gain = 0.5, lacunarity = 2.0) {
+  let amp = 1;
+  let freq = 1;
+  let sum = 0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += noise(x * freq, y * freq) * amp;
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return sum / norm;
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (current, target, lambda, dt) => lerp(current, target, 1 - Math.exp(-lambda * dt));
+const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+const formatDecimal = (v) => v.toFixed(1).replace('.', ',');
+
+// ============================================================
+// 3. РЕЕСТР РЕСУРСОВ — освобождение при пересоздании сцены
+// ============================================================
+const registry = {
+  geometries: new Set(),
+  materials: new Set(),
+  textures: new Set(),
+  trackGeometry(geo) { this.geometries.add(geo); return geo; },
+  trackMaterial(mat) { this.materials.add(mat); return mat; },
+  trackTexture(tex) { this.textures.add(tex); return tex; },
+  releaseGeometry(geo) {
+    if (!geo) return;
+    this.geometries.delete(geo);
+    geo.dispose();
+  },
+  releaseMaterial(mat) {
+    if (!mat) return;
+    this.materials.delete(mat);
+    const uniforms = mat.userData && mat.userData.shader && mat.userData.shader.uniforms;
+    if (uniforms) mat.userData.shader = null;
+    if (mat.map) { this.textures.delete(mat.map); mat.map.dispose(); }
+    mat.dispose();
+  },
+  disposeAll() {
+    for (const geo of this.geometries) geo.dispose();
+    for (const tex of this.textures) tex.dispose();
+    for (const mat of this.materials) mat.dispose();
+    this.geometries.clear();
+    this.materials.clear();
+    this.textures.clear();
+  }
+};
+
+// ============================================================
+// 4. DOM И СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+// ============================================================
+const dom = {
+  canvas: document.getElementById('scene'),
+  brandSeed: document.getElementById('brandSeed'),
+  seedLabel: document.getElementById('seedLabel'),
+  brightness: document.getElementById('brightness'),
+  brightnessOut: document.getElementById('brightnessOut'),
+  speed: document.getElementById('speed'),
+  speedOut: document.getElementById('speedOut'),
+  dayBtn: document.getElementById('dayBtn'),
+  nightBtn: document.getElementById('nightBtn'),
+  fishCount: document.getElementById('fishCount'),
+  fishCountOut: document.getElementById('fishCountOut'),
+  feedBtn: document.getElementById('feedBtn'),
+  feedBadge: document.getElementById('feedBadge'),
+  feedExit: document.getElementById('feedExit'),
+  soundBtn: document.getElementById('soundBtn'),
+  pauseBtn: document.getElementById('pauseBtn'),
+  resetCamBtn: document.getElementById('resetCamBtn'),
+  reseedBtn: document.getElementById('reseedBtn'),
+  helpBtn: document.getElementById('helpBtn'),
+  panel: document.getElementById('panel'),
+  panelToggle: document.getElementById('panelToggle'),
+  hint: document.getElementById('hint'),
+  hintClose: document.getElementById('hintClose'),
+  fishCard: document.getElementById('fishCard'),
+  fishClose: document.getElementById('fishClose'),
+  fishSpecies: document.getElementById('fishSpecies'),
+  fishName: document.getElementById('fishName'),
+  fishSpeciesText: document.getElementById('fishSpeciesText'),
+  fishSize: document.getElementById('fishSize'),
+  fishTemper: document.getElementById('fishTemper'),
+  fishNote: document.getElementById('fishNote'),
+  toast: document.getElementById('toast')
+};
+
+const state = {
+  seed: CONFIG.seed,
+  rng: makeRng(CONFIG.seed),
+  noise: null,
+  animSpeed: 1,
+  paused: false,
+  feedMode: false,
+  dayTarget: 1,
+  dayFactor: 1,
+  elapsed: 0,
+  frames: 0,
+  ready: false,
+  fishCount: CONFIG.fish.count,
+  selectedFish: null
+};
+
+let toastTimer = 0;
+function showToast(text, duration = 2600) {
+  dom.toast.textContent = text;
+  dom.toast.classList.add('open');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => dom.toast.classList.remove('open'), duration);
+}
+
+// ============================================================
+// 5. СЦЕНА, РЕНДЕРЕР, КАМЕРА
+// ============================================================
+const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({
+  canvas: dom.canvas,
+  antialias: true,
+  alpha: false,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = !isCoarsePointer;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(CONFIG.lighting.bgDay);
+scene.fog = new THREE.FogExp2(CONFIG.lighting.fogDay, CONFIG.water.fogDensity);
+
+const camera = new THREE.PerspectiveCamera(
+  CONFIG.camera.fov,
+  window.innerWidth / window.innerHeight,
+  CONFIG.camera.near,
+  CONFIG.camera.far
+);
+// Стартовый ракурс: на узких экранах камера отодвигается, чтобы аквариум помещался по ширине.
+function homeView() {
+  const aspect = camera.aspect;
+  const baseTarget = new THREE.Vector3().fromArray(CONFIG.camera.target);
+  const target = baseTarget.clone();
+  if (aspect < 1) target.x = 0;
+  const offset = new THREE.Vector3().fromArray(CONFIG.camera.position).sub(baseTarget);
+  const halfFovH = Math.atan(Math.tan(THREE.MathUtils.degToRad(CONFIG.camera.fov) / 2) * aspect);
+  const need = CONFIG.camera.fitWidth / Math.tan(halfFovH);
+  const distance = Math.min(Math.max(offset.length(), need), CONFIG.camera.fitMaxDistance);
+  return { position: target.clone().add(offset.setLength(distance)), target, distance };
+}
+camera.position.copy(homeView().position);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.fromArray(CONFIG.camera.target);
+controls.enableDamping = true;
+controls.dampingFactor = 0.065;
+controls.enablePan = false;
+controls.minDistance = CONFIG.camera.minDistance;
+controls.maxDistance = Math.max(CONFIG.camera.maxDistance, homeView().distance * 1.1);
+controls.minPolarAngle = CONFIG.camera.minPolar;
+controls.maxPolarAngle = CONFIG.camera.maxPolar;
+controls.minAzimuthAngle = CONFIG.camera.minAzimuth;
+controls.maxAzimuthAngle = CONFIG.camera.maxAzimuth;
+controls.rotateSpeed = 0.75;
+controls.zoomSpeed = 0.85;
+controls.update();
+
+// ── свет ──────────────────────────────────────────────────
+const hemi = new THREE.HemisphereLight(CONFIG.lighting.daySky, CONFIG.lighting.dayGround, CONFIG.lighting.dayHemi);
+scene.add(hemi);
+
+const ambient = new THREE.AmbientLight(0xcfe8ee, CONFIG.lighting.dayAmbient);
+scene.add(ambient);
+
+const sun = new THREE.DirectionalLight(CONFIG.lighting.daySun, CONFIG.lighting.daySunIntensity);
+sun.position.set(5.5, 10.5, 6.5);
+sun.castShadow = !isCoarsePointer;
+if (sun.castShadow) {
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 30;
+  sun.shadow.camera.left = -8;
+  sun.shadow.camera.right = 8;
+  sun.shadow.camera.top = 9;
+  sun.shadow.camera.bottom = -3;
+  sun.shadow.bias = -0.0007;
+  sun.shadow.normalBias = 0.02;
+}
+scene.add(sun);
+
+const pointCool = new THREE.PointLight(0x5ad6ff, CONFIG.lighting.dayPoint, 16, 2);
+pointCool.position.set(-4.2, 4.4, 2.6);
+scene.add(pointCool);
+
+const pointWarm = new THREE.PointLight(0xffb87a, 8, 12, 2);
+pointWarm.position.set(4.2, 1.6, -1.8);
+scene.add(pointWarm);
+
+// ── статичный фон комнаты (CanvasTexture, генерируется в рантайме) ──
+const backdropRoot = new THREE.Group();
+scene.add(backdropRoot);
+
+function makeBackdropTexture(rng) {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, '#0b2f3c');
+  grad.addColorStop(0.55, '#071a22');
+  grad.addColorStop(1, '#030a0e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 26; i++) {
+    const x = rng.range(0, size);
+    const y = rng.range(0, size * 0.8);
+    const r = rng.range(24, 130);
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const a = rng.range(0.02, 0.07);
+    rg.addColorStop(0, `rgba(126, 220, 232, ${a.toFixed(3)})`);
+    rg.addColorStop(1, 'rgba(126, 220, 232, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const vignette = ctx.createRadialGradient(size / 2, size * 0.46, size * 0.3, size / 2, size * 0.5, size * 0.95);
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
+// Фон статичен: он не входит в реестр пересоздаваемого содержимого.
+const backdropTexture = makeBackdropTexture(state.rng);
+const backdropMaterial = new THREE.MeshBasicMaterial({
+  map: backdropTexture,
+  depthWrite: false,
+  side: THREE.BackSide,
+  fog: false,
+  toneMapped: false
+});
+const backdropGeometry = new THREE.SphereGeometry(72, 32, 20);
+const backdrop = new THREE.Mesh(backdropGeometry, backdropMaterial);
+backdrop.position.set(0, 8, 0);
+backdropRoot.add(backdrop);
+
+// ============================================================
+// 6. СОДЕРЖИМОЕ АКВАРИУМА (наполняется генераторами)
+// ============================================================
+const world = new THREE.Group();
+scene.add(world);
+
+let fishes = [];
+let fishMeshes = [];
+let foodParticles = [];
+let foodSystem = null;
+let bubbles = null;
+let causticMaterials = [];
+let timeUniforms = [];
+let waterSurface = null;
+
+// ------------------------------------------------------------
+// 6.1. ОБЩИЕ GLSL-ФРАГМЕНТЫ
+// ------------------------------------------------------------
+const CAUSTIC_GLSL = `
+uniform float uTime;
+uniform vec3 uCausticColor;
+uniform float uCausticStrength;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+
+float causticHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float causticNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = causticHash(i);
+  float b = causticHash(i + vec2(1.0, 0.0));
+  float c = causticHash(i + vec2(0.0, 1.0));
+  float d = causticHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float causticFbm(vec2 p) {
+  float value = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    value += causticNoise(p) * amp;
+    p *= 2.03;
+    amp *= 0.5;
+  }
+  return value;
+}
+
+vec2 causticPlane(vec3 worldPos, vec3 n) {
+  vec3 an = abs(n);
+  if (an.y > 0.65) return worldPos.xz;
+  if (an.x > an.z) return worldPos.zy;
+  return worldPos.xy;
+}
+
+// Общая каустика: две FBM-волны, разность которых даёт светящиеся прожилки.
+float caustics(vec3 worldPos, float time) {
+  vec3 n = normalize(vWorldNormal);
+  vec2 p = causticPlane(worldPos, n) * 0.62;
+  float a = causticFbm(p + vec2(time * 0.055, time * 0.041));
+  float b = causticFbm(p * 1.7 - vec2(time * 0.048, -time * 0.062));
+  float ridge = abs(a - b);
+  float glow = pow(clamp(ridge * 5.2, 0.0, 1.0), 2.4);
+  float shimmer = 0.72 + 0.28 * sin(time * 0.9 + worldPos.x * 0.8 + worldPos.z * 0.6);
+  return glow * shimmer;
+}
+`;
+
+const WATER_VERTEX = `
+uniform float uTime;
+varying vec3 vWorldPos;
+varying vec3 vViewDir;
+void main() {
+  vec3 p = position;
+  float w =
+    sin(p.x * 1.14 + uTime * 1.05) * 0.014 +
+    sin(p.z * 1.73 - uTime * 0.84) * 0.012 +
+    sin((p.x + p.z) * 2.62 + uTime * 1.65) * 0.006;
+  p.y += w;
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vWorldPos = wp.xyz;
+  vViewDir = normalize(cameraPosition - wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const WATER_FRAGMENT = `
+uniform float uTime;
+uniform vec3 uColorDeep;
+uniform vec3 uColorLight;
+uniform float uAlpha;
+varying vec3 vWorldPos;
+varying vec3 vViewDir;
+void main() {
+  float fres = pow(1.0 - clamp(abs(vViewDir.y), 0.0, 1.0), 2.6);
+  float ripple = 0.5 + 0.5 * sin(
+    vWorldPos.x * 2.4 + uTime * 1.35 + sin(vWorldPos.z * 1.8 - uTime * 0.9) * 1.5
+  );
+  vec3 col = mix(uColorDeep, uColorLight, clamp(fres * 0.34 + ripple * 0.08, 0.0, 1.0));
+  float a = uAlpha * (0.66 + fres * 0.34);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 0.62));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+// Покачивание лент и кораллов в вершинном шейдере.
+const SWAY_VERTEX_PARS = `
+uniform float uTime;
+`;
+
+// ------------------------------------------------------------
+// 6.2. КАУСТИКА НА МАТЕРИАЛАХ (onBeforeCompile)
+// ------------------------------------------------------------
+function applyCaustics(material, strength) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    shader.uniforms.uCausticColor = { value: new THREE.Color(0x9eefff) };
+    shader.uniforms.uCausticStrength = { value: strength };
+
+    shader.vertexShader = 'varying vec3 vWorldPos;\nvarying vec3 vWorldNormal;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <beginnormal_vertex>',
+      `#include <beginnormal_vertex>
+      vec3 causticNormal = objectNormal;
+      #ifdef USE_INSTANCING
+        causticNormal = mat3( instanceMatrix ) * causticNormal;
+      #endif
+      vWorldNormal = normalize( mat3( modelMatrix ) * causticNormal );`
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vec4 causticWorld = vec4( transformed, 1.0 );
+      #ifdef USE_INSTANCING
+        causticWorld = instanceMatrix * causticWorld;
+      #endif
+      causticWorld = modelMatrix * causticWorld;
+      vWorldPos = causticWorld.xyz;`
+    );
+
+    shader.fragmentShader = CAUSTIC_GLSL + '\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <tonemapping_fragment>',
+      `{
+        float causticMask = 0.26 + 0.74 * smoothstep( -0.25, 0.85, normalize( vWorldNormal ).y );
+        outgoingLight += uCausticColor * caustics( vWorldPos, uTime ) * uCausticStrength * causticMask;
+      }
+      #include <tonemapping_fragment>`
+    );
+
+    material.userData.shader = shader;
+    timeUniforms.push(shader.uniforms.uTime);
+  };
+  material.customProgramCacheKey = () => 'caustics-v1';
+  causticMaterials.push(material);
+  return material;
+}
+
+// Покачивание в вершинном шейдере: фаза зависит от мировой позиции,
+// амплитуда растёт от основания к кончику.
+function applySway(material, amplitude, speed, growth, refHeight) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    shader.vertexShader = SWAY_VERTEX_PARS + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float swayPhase = instanceMatrix[3][0] * 0.71 + instanceMatrix[3][2] * 0.93;
+      #else
+        float swayPhase = modelMatrix[3][0] * 0.71 + modelMatrix[3][2] * 0.93;
+      #endif
+      float swayHeight = clamp( position.y, 0.0, ${refHeight.toFixed(2)} );
+      float swayWeight = pow( swayHeight / ${refHeight.toFixed(2)}, ${growth.toFixed(2)} );
+      float swayTime = uTime * ${speed.toFixed(2)} + swayPhase;
+      transformed.x += ( sin( swayTime + swayHeight * 1.7 ) * 0.55 + sin( swayTime * 0.63 ) * 0.22 )
+                       * ${amplitude.toFixed(3)} * swayWeight;
+      transformed.z += cos( swayTime * 0.82 + swayHeight * 2.1 + swayPhase * 0.37 )
+                       * ${(amplitude * 0.7).toFixed(3)} * swayWeight;`
+    );
+    material.userData.shader = shader;
+    timeUniforms.push(shader.uniforms.uTime);
+  };
+  material.customProgramCacheKey = () => `sway-${amplitude}-${speed}-${growth}-${refHeight}`;
+  return material;
+}
+
+// ------------------------------------------------------------
+// 6.3. АКВАРИУМ: тумба, рама, стекло, задняя стенка
+// ------------------------------------------------------------
+const TANK = CONFIG.tank;
+const TANK_HALF_W = TANK.w / 2;
+const TANK_HALF_D = TANK.d / 2;
+const TANK_GLASS_Z = TANK_HALF_D + TANK.glassThickness * 0.5;
+const TANK_GLASS_X = TANK_HALF_W + TANK.glassThickness * 0.5;
+
+// Высота песка в произвольной точке — та же формула, что и при генерации дна,
+// чтобы камни, кораллы и водоросли стояли на поверхности, а не тонули в ней.
+function sandHeightAt(x, z) {
+  const cfg = CONFIG.sand;
+  const broad = fbm2(state.noise, x * cfg.freq, z * cfg.freq, 4, 0.52, 2.05) * cfg.amp;
+  const fine = fbm2(state.noise, x * 2.7 + 11.3, z * 2.7 - 4.7, 2, 0.5, 2.1) * 0.035;
+  return cfg.baseHeight + broad + fine;
+}
+
+function buildTank(rng) {
+  const group = new THREE.Group();
+  group.name = 'tank';
+  world.add(group);
+
+  const frameMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    color: 0x2b3942,
+    roughness: 0.34,
+    metalness: 0.72
+  }));
+
+  const baseMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    color: 0x0c161c,
+    roughness: 0.82,
+    metalness: 0.16
+  }));
+
+  const unitBox = registry.trackGeometry(new THREE.BoxGeometry(1, 1, 1));
+
+  function addBar(w, h, d, x, y, z) {
+    const mesh = new THREE.Mesh(unitBox, frameMat);
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  }
+
+  // Тумба под аквариумом.
+  const stand = new THREE.Mesh(unitBox, baseMat);
+  stand.scale.set(TANK.w + 0.54, TANK.baseHeight, TANK.d + 0.54);
+  stand.position.set(0, -TANK.baseHeight / 2, 0);
+  stand.receiveShadow = true;
+  stand.castShadow = true;
+  group.add(stand);
+
+  const plinth = new THREE.Mesh(unitBox, frameMat);
+  plinth.scale.set(TANK.w + 0.68, 0.07, TANK.d + 0.68);
+  plinth.position.set(0, -TANK.baseHeight + 0.035, 0);
+  plinth.receiveShadow = true;
+  group.add(plinth);
+
+  // Дно аквариума.
+  const floor = new THREE.Mesh(unitBox, baseMat);
+  floor.scale.set(TANK.w + 0.06, 0.1, TANK.d + 0.06);
+  floor.position.set(0, -0.05, 0);
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  // Вертикальные стойки рамы.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addBar(TANK.frame, TANK.h + 0.12, TANK.frame,
+        sx * (TANK_HALF_W + 0.04), TANK.h / 2, sz * (TANK_HALF_D + 0.04));
+    }
+  }
+
+  // Верхняя и нижняя окантовка.
+  for (const y of [0.045, TANK.h - 0.045]) {
+    addBar(TANK.w + 0.26, 0.09, TANK.frame, 0, y, TANK_HALF_D + 0.04);
+    addBar(TANK.w + 0.26, 0.09, TANK.frame, 0, y, -TANK_HALF_D - 0.04);
+    addBar(TANK.frame, 0.09, TANK.d + 0.26, TANK_HALF_W + 0.04, y, 0);
+    addBar(TANK.frame, 0.09, TANK.d + 0.26, -TANK_HALF_W - 0.04, y, 0);
+  }
+
+  // Задняя внутренняя стенка с каустикой.
+  const backGeo = registry.trackGeometry(new THREE.PlaneGeometry(TANK.w - 0.1, TANK.h - 0.02));
+  const backMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    color: 0x143c46,
+    roughness: 0.88,
+    metalness: 0.04
+  }));
+  applyCaustics(backMat, CONFIG.water.causticStrength * 0.7);
+  const backWall = new THREE.Mesh(backGeo, backMat);
+  backWall.position.set(0, TANK.h / 2, -TANK_HALF_D + 0.035);
+  backWall.receiveShadow = true;
+  group.add(backWall);
+
+  // Стекло: один материал и одна единичная плоскость на четыре панели.
+  const glassMat = registry.trackMaterial(new THREE.MeshPhysicalMaterial({
+    color: 0xcfeaf2,
+    transmission: 0.96,
+    roughness: 0.07,
+    thickness: 0.08,
+    ior: 1.5,
+    metalness: 0,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.12,
+    specularIntensity: 0.9,
+    transparent: false,
+    opacity: 1,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    fog: false
+  }));
+  glassMat.attenuationColor = new THREE.Color(0xbfe8ef);
+  glassMat.attenuationDistance = 1.4;
+
+  const glassGeo = registry.trackGeometry(new THREE.PlaneGeometry(1, 1));
+  const glassPanels = [
+    { pos: [0, TANK.h / 2, TANK_GLASS_Z], rot: [0, 0, 0], scale: [TANK.w, TANK.h] },
+    { pos: [0, TANK.h / 2, -TANK_GLASS_Z], rot: [0, Math.PI, 0], scale: [TANK.w, TANK.h] },
+    { pos: [-TANK_GLASS_X, TANK.h / 2, 0], rot: [0, -Math.PI / 2, 0], scale: [TANK.d, TANK.h] },
+    { pos: [TANK_GLASS_X, TANK.h / 2, 0], rot: [0, Math.PI / 2, 0], scale: [TANK.d, TANK.h] }
+  ];
+  for (const panel of glassPanels) {
+    const mesh = new THREE.Mesh(glassGeo, glassMat);
+    mesh.position.fromArray(panel.pos);
+    mesh.rotation.set(panel.rot[0], panel.rot[1], panel.rot[2]);
+    mesh.scale.set(panel.scale[0], panel.scale[1], 1);
+    mesh.renderOrder = 3;
+    group.add(mesh);
+  }
+
+  // Подвесной светильник.
+  const lampMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    color: 0x101d24,
+    roughness: 0.4,
+    metalness: 0.6,
+    emissive: new THREE.Color(0x9fe8ff),
+    emissiveIntensity: 0.9
+  }));
+  const lampGeo = registry.trackGeometry(new THREE.BoxGeometry(TANK.w * 0.72, 0.07, 0.2));
+  const lamp = new THREE.Mesh(lampGeo, lampMat);
+  lamp.position.set(0, TANK.h + 0.28, 0);
+  group.add(lamp);
+
+  const cordMat = registry.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x0a1116, roughness: 0.9 }));
+  const cordGeo = registry.trackGeometry(new THREE.CylinderGeometry(0.012, 0.012, 0.9, 5));
+  for (const sx of [-0.24, 0.24]) {
+    const cord = new THREE.Mesh(cordGeo, cordMat);
+    cord.position.set(sx * TANK.w, TANK.h + 0.76, 0.02);
+    group.add(cord);
+  }
+
+  return group;
+}
+
+// ------------------------------------------------------------
+// 6.4. ПЕСЧАНОЕ ДНО: смещение вершин шумом и цвет по высоте
+// ------------------------------------------------------------
+function buildSand(rng) {
+  const cfg = CONFIG.sand;
+  const geo = new THREE.PlaneGeometry(TANK.w - 0.16, TANK.d - 0.16, cfg.segmentsX, cfg.segmentsZ);
+  geo.rotateX(-Math.PI / 2);
+  registry.trackGeometry(geo);
+
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const dark = new THREE.Color(cfg.darkColor);
+  const base = new THREE.Color(cfg.baseColor);
+  const tmp = new THREE.Color();
+  const noise = state.noise;
+
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const broad = fbm2(noise, x * cfg.freq, z * cfg.freq, 4, 0.52, 2.05) * cfg.amp;
+    const fine = fbm2(noise, x * 2.7 + 11.3, z * 2.7 - 4.7, 2, 0.5, 2.1) * 0.035;
+    const h = broad + fine;
+    pos.setY(i, cfg.baseHeight + h);
+    if (h < minH) minH = h;
+    if (h > maxH) maxH = h;
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const h = pos.getY(i) - cfg.baseHeight;
+    const t = clamp((h - minH) / Math.max(0.0001, maxH - minH), 0, 1);
+    tmp.copy(dark).lerp(base, Math.pow(t, 0.8));
+    const grain = 0.92 + 0.16 * rng.next();
+    colors[i * 3] = tmp.r * grain;
+    colors[i * 3 + 1] = tmp.g * grain;
+    colors[i * 3 + 2] = tmp.b * grain;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+
+  const mat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.94,
+    metalness: 0.02
+  }));
+  applyCaustics(mat, CONFIG.water.causticStrength);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, 0, 0);
+  mesh.receiveShadow = true;
+  world.add(mesh);
+  return mesh;
+}
+
+// ------------------------------------------------------------
+// 6.5. КАМНИ: искажённые икосаэдры с окраской по вершинам
+// ------------------------------------------------------------
+function buildRocks(rng) {
+  const group = new THREE.Group();
+  group.name = 'rocks';
+  world.add(group);
+
+  const palette = [
+    new THREE.Color(0x6d747a),
+    new THREE.Color(0x7d6f60),
+    new THREE.Color(0x4c5a60),
+    new THREE.Color(0x5f6252)
+  ];
+
+  const mat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0.04,
+    flatShading: true
+  }));
+  applyCaustics(mat, CONFIG.water.causticStrength * 0.8);
+
+  const count = rng.int(CONFIG.rocks.count[0], CONFIG.rocks.count[1]);
+  const occupied = [];
+
+  for (let i = 0; i < count; i++) {
+    let x = 0;
+    let z = 0;
+    let tries = 0;
+    do {
+      const side = rng.chance(0.5) ? 1 : -1;
+      x = rng.range(-TANK_HALF_W + 0.9, TANK_HALF_W - 0.9) * (rng.chance(0.35) ? side : 1);
+      z = rng.range(-TANK_HALF_D + 0.85, TANK_HALF_D - 0.7);
+      tries++;
+    } while (tries < 24 && occupied.some((p) => Math.hypot(p.x - x, p.z - z) < 1.15));
+    occupied.push({ x, z });
+
+    const baseRadius = rng.range(CONFIG.rocks.radius[0], CONFIG.rocks.radius[1]);
+    const geo = new THREE.IcosahedronGeometry(1, CONFIG.rocks.detail);
+    const position = geo.attributes.position;
+    const colors = new Float32Array(position.count * 3);
+    const color = palette[Math.floor(rng.next() * palette.length)].clone();
+    const seedOffset = rng.range(0, 50);
+
+    for (let v = 0; v < position.count; v++) {
+      const nx = position.getX(v);
+      const ny = position.getY(v);
+      const nz = position.getZ(v);
+      const n1 = fbm2(state.noise, nx * 1.4 + seedOffset, nz * 1.4 - ny, 3, 0.5, 2.0);
+      const n2 = fbm2(state.noise, nz * 3.1 - seedOffset, nx * 3.1 + ny, 2, 0.5, 2.0);
+      const scale = 1 + n1 * 0.34 + n2 * 0.1;
+      position.setXYZ(
+        v,
+        nx * scale * baseRadius * (1 + n2 * 0.07),
+        ny * scale * baseRadius * 0.7,
+        nz * scale * baseRadius * (1 - n2 * 0.05)
+      );
+      const shade = 0.72 + 0.34 * (ny * 0.5 + 0.5) + n2 * 0.12;
+      colors[v * 3] = color.r * shade;
+      colors[v * 3 + 1] = color.g * shade;
+      colors[v * 3 + 2] = color.b * shade;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    registry.trackGeometry(geo);
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, sandHeightAt(x, z) + baseRadius * 0.3, z);
+    mesh.rotation.y = rng.range(0, Math.PI * 2);
+    mesh.rotation.z = rng.range(-0.18, 0.18);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+
+  return group;
+}
+
+// ------------------------------------------------------------
+// 6.6. ВОДОРОСЛИ: ленты через InstancedMesh + вершинное покачивание
+// ------------------------------------------------------------
+function buildKelpGeometry() {
+  const segments = 12;
+  const positions = [];
+  const colors = [];
+  const uvs = [];
+  const indices = [];
+  const baseColor = new THREE.Color(0x2d5a36);
+  const tipColor = new THREE.Color(0x9ac96a);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const halfWidth = 0.14 * (1 - t * 0.78) + 0.014;
+    const bend = Math.sin(t * 2.2) * 0.16 * t;
+    const depth = Math.sin(t * 3.4) * 0.035 * t;
+    positions.push(bend - halfWidth, t, depth, bend + halfWidth, t, depth);
+    uvs.push(0, t, 1, t);
+    tmp.copy(baseColor).lerp(tipColor, Math.pow(t, 0.7));
+    colors.push(tmp.r, tmp.g, tmp.b, tmp.r * 1.04, tmp.g * 1.04, tmp.b * 1.04);
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildPlants(rng) {
+  const group = new THREE.Group();
+  group.name = 'plants';
+  world.add(group);
+
+  // Ленты водорослей.
+  const kelpGeo = registry.trackGeometry(buildKelpGeometry());
+  const kelpMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.72,
+    metalness: 0.02,
+    side: THREE.DoubleSide
+  }));
+  applySway(kelpMat, 0.6, 1.15, 1.8, 1.0);
+
+  const kelpCount = rng.int(CONFIG.plants.tallCount[0], CONFIG.plants.tallCount[1]);
+  const kelp = new THREE.InstancedMesh(kelpGeo, kelpMat, kelpCount);
+  kelp.name = 'kelp';
+  kelp.castShadow = false;
+  kelp.receiveShadow = true;
+
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const position = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+  const tint = new THREE.Color();
+
+  for (let i = 0; i < kelpCount; i++) {
+    const back = rng.chance(0.7);
+    const side = rng.chance(0.5) ? 1 : -1;
+    const x = back
+      ? rng.range(-TANK_HALF_W + 1.1, TANK_HALF_W - 1.1)
+      : side * rng.range(TANK_HALF_W - 1.35, TANK_HALF_W - 0.75);
+    const z = back
+      ? rng.range(-TANK_HALF_D + 0.55, -TANK_HALF_D + 1.6)
+      : rng.range(-TANK_HALF_D + 1.0, TANK_HALF_D - 0.9);
+    const height = rng.range(0.85, CONFIG.plants.maxHeight);
+    const width = rng.range(0.75, 1.45);
+
+    position.set(x, sandHeightAt(x, z) - 0.06, z);
+    quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, Math.PI * 2));
+    scale.set(width, height, width);
+    matrix.compose(position, quat, scale);
+    kelp.setMatrixAt(i, matrix);
+    tint.setHSL(rng.range(0.24, 0.34), rng.range(0.28, 0.46), rng.range(0.42, 0.62));
+    kelp.setColorAt(i, tint);
+  }
+  kelp.instanceMatrix.needsUpdate = true;
+  if (kelp.instanceColor) kelp.instanceColor.needsUpdate = true;
+  group.add(kelp);
+
+  // Кораллы: ветвистые структуры, собранные вручную.
+  const coralMat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.66,
+    metalness: 0.03,
+    side: THREE.DoubleSide,
+    flatShading: true
+  }));
+  applySway(coralMat, 0.12, 0.85, 2.0, 1.3);
+
+  const coralCount = rng.int(CONFIG.plants.bushCount[0], CONFIG.plants.bushCount[1]);
+  for (let i = 0; i < coralCount; i++) {
+    const geo = registry.trackGeometry(buildCoralGeometry(rng));
+    const coral = new THREE.Mesh(geo, coralMat);
+    const side = rng.chance(0.5) ? 1 : -1;
+    const coralX = rng.range(-TANK_HALF_W + 1.3, TANK_HALF_W - 1.3) * (rng.chance(0.55) ? 1 : side);
+    const coralZ = rng.range(-TANK_HALF_D + 0.9, TANK_HALF_D - 1.4);
+    coral.position.set(coralX, sandHeightAt(coralX, coralZ) - 0.04, coralZ);
+    coral.rotation.y = rng.range(0, Math.PI * 2);
+    const s = rng.range(0.75, 1.35);
+    coral.scale.set(s, s * rng.range(0.85, 1.15), s);
+    coral.castShadow = false;
+    coral.receiveShadow = true;
+    group.add(coral);
+  }
+
+  return group;
+}
+
+function buildCoralGeometry(rng) {
+  const positions = [];
+  const colors = [];
+  const baseColor = new THREE.Color(rng.pick([0xb85f6e, 0xc08048, 0x8a63c0, 0xc56a52, 0xbf5a86]));
+  const tipColor = new THREE.Color(rng.pick([0xffc8b4, 0xffdda6, 0xdcc4ff, 0xffb49a]));
+  const up = new THREE.Vector3(0, 1, 0);
+  const tmpColor = new THREE.Color();
+
+  function pushTri(a, b, c, t) {
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    tmpColor.copy(baseColor).lerp(tipColor, clamp(t, 0, 1));
+    for (let k = 0; k < 3; k++) colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+  }
+
+  function addSegment(a, b, r0, r1, t) {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    if (len < 0.0005) return;
+    dir.divideScalar(len);
+    const ref = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : up;
+    const n1 = new THREE.Vector3().crossVectors(dir, ref).normalize();
+    const n2 = new THREE.Vector3().crossVectors(dir, n1).normalize();
+    const sides = 5;
+    const ringA = [];
+    const ringB = [];
+    for (let i = 0; i < sides; i++) {
+      const ang = (i / sides) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      ringA.push(new THREE.Vector3().copy(a).addScaledVector(n1, ca * r0).addScaledVector(n2, sa * r0));
+      ringB.push(new THREE.Vector3().copy(b).addScaledVector(n1, ca * r1).addScaledVector(n2, sa * r1));
+    }
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      pushTri(ringA[i], ringB[i], ringB[j], t + 0.1);
+      pushTri(ringA[i], ringB[j], ringA[j], t);
+    }
+    // Заглушка на кончике.
+    for (let i = 1; i < sides - 1; i++) {
+      pushTri(ringB[0], ringB[i], ringB[i + 1], t + 0.16);
+    }
+  }
+
+  function grow(start, dir, len, radius, depth, t) {
+    const end = start.clone().addScaledVector(dir, len);
+    addSegment(start, end, radius, radius * 0.58, t);
+    if (depth <= 0 || len < 0.1) return;
+    const children = depth === 2 ? 3 : 2;
+    for (let i = 0; i < children; i++) {
+      const nd = dir.clone();
+      const axis = Math.abs(dir.y) > 0.9
+        ? new THREE.Vector3(1, 0, 0)
+        : new THREE.Vector3().crossVectors(dir, up).normalize();
+      nd.applyAxisAngle(axis, rng.range(0.32, 0.78));
+      nd.applyAxisAngle(dir, (i / children) * Math.PI * 2 + rng.range(-0.5, 0.5));
+      nd.normalize();
+      grow(end, nd, len * rng.range(0.56, 0.76), radius * 0.56, depth - 1, t + 0.22);
+    }
+  }
+
+  const trunkCount = rng.int(2, 3);
+  for (let i = 0; i < trunkCount; i++) {
+    const dir = new THREE.Vector3(rng.range(-0.32, 0.32), 1, rng.range(-0.32, 0.32)).normalize();
+    grow(new THREE.Vector3(0, 0, 0), dir, rng.range(0.38, 0.58), rng.range(0.075, 0.12), 2, 0);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ------------------------------------------------------------
+// 6.7. ВОДА: поверхность с волной и френелем + объёмный оттенок
+// ------------------------------------------------------------
+function buildWater(rng) {
+  const group = new THREE.Group();
+  group.name = 'water';
+  world.add(group);
+
+  const surfaceGeo = registry.trackGeometry(
+    new THREE.PlaneGeometry(TANK.w - 0.08, TANK.d - 0.08, 48, 32)
+  );
+  surfaceGeo.rotateX(-Math.PI / 2);
+
+  const surfaceMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uColorDeep: { value: new THREE.Color(0x0c4254) },
+      uColorLight: { value: new THREE.Color(0x5fb8ca) },
+      uAlpha: { value: 0.16 }
+    },
+    vertexShader: WATER_VERTEX,
+    fragmentShader: WATER_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    fog: false
+  });
+  registry.trackMaterial(surfaceMat);
+  timeUniforms.push(surfaceMat.uniforms.uTime);
+
+  waterSurface = new THREE.Mesh(surfaceGeo, surfaceMat);
+  waterSurface.position.y = TANK.waterLevel;
+  waterSurface.renderOrder = 2;
+  group.add(waterSurface);
+
+  // Объёмный оттенок воды — задние грани едва заметной коробки.
+  const volumeGeo = registry.trackGeometry(
+    new THREE.BoxGeometry(TANK.w - 0.12, TANK.waterLevel, TANK.d - 0.12)
+  );
+  const volumeMat = registry.trackMaterial(new THREE.MeshBasicMaterial({
+    color: 0x0b4d63,
+    transparent: true,
+    opacity: 0.075,
+    depthWrite: false,
+    side: THREE.BackSide,
+    fog: true
+  }));
+  const volume = new THREE.Mesh(volumeGeo, volumeMat);
+  volume.position.y = TANK.waterLevel / 2;
+  volume.renderOrder = 1;
+  group.add(volume);
+
+  return group;
+}
+
+// ------------------------------------------------------------
+// 6.8. РЫБЫ: геометрия тела с плавниками, окраска, поведение
+// ------------------------------------------------------------
+function fishProfile(t) {
+  const clamped = clamp(t, 0, 1);
+  return Math.pow(Math.sin(Math.PI * clamped), 0.6) * (0.72 + 0.28 * clamped) + 0.045;
+}
+
+function buildFishGeometry(rng) {
+  const palette = rng.pick(CONFIG.palettes);
+  const length = rng.range(CONFIG.fish.length[0], CONFIG.fish.length[1]);
+  const height = rng.range(CONFIG.fish.height[0], CONFIG.fish.height[1]);
+  const width = rng.range(CONFIG.fish.width[0], CONFIG.fish.width[1]);
+
+  const bodyColor = new THREE.Color(palette.body);
+  const bellyColor = new THREE.Color(palette.belly);
+  const accentColor = new THREE.Color(palette.accent);
+  const finColor = new THREE.Color(palette.fin);
+
+  const sphere = new THREE.SphereGeometry(1, 18, 12);
+  const source = sphere.attributes.position;
+  const positions = [];
+  const colors = [];
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < source.count; i++) {
+    const sx = source.getX(i);
+    const sy = source.getY(i);
+    const sz = source.getZ(i);
+    const t = clamp(sx * 0.5 + 0.5, 0, 1);
+    const profile = fishProfile(t);
+    const x = (t - 0.5) * length;
+    const y = sy * height * profile + Math.sin(Math.PI * t) * height * 0.06;
+    const z = sz * width * profile;
+
+    positions.push(x, y, z);
+
+    const up = clamp(sy * 0.5 + 0.5, 0, 1);
+    tmp.copy(bellyColor).lerp(bodyColor, up);
+    if (sy > 0.42) tmp.lerp(accentColor, (sy - 0.42) * 0.55);
+    const stripe = 0.94 + 0.06 * Math.sin(t * Math.PI * 7 + 0.6);
+    colors.push(tmp.r * stripe, tmp.g * stripe, tmp.b * stripe);
+  }
+
+  const indices = Array.from(sphere.getIndex().array);
+  sphere.dispose();
+
+  const tri = (a, b, c, color, shade = 1) => {
+    const base = positions.length / 3;
+    for (const v of [a, b, c]) {
+      positions.push(v[0], v[1], v[2]);
+      colors.push(color.r * shade, color.g * shade, color.b * shade);
+    }
+    indices.push(base, base + 1, base + 2);
+  };
+
+  const tailLength = length * rng.range(0.24, 0.36);
+  const tailHeight = height * rng.range(1.15, 1.55);
+  const tailRoot = -length * 0.5 + 0.004;
+
+  // Хвост-вилка.
+  tri([tailRoot, 0, 0], [tailRoot - tailLength, tailHeight, 0], [tailRoot - tailLength * 0.5, 0, 0], finColor, 1.1);
+  tri([tailRoot, 0, 0], [tailRoot - tailLength * 0.5, 0, 0], [tailRoot - tailLength, -tailHeight * 0.92, 0], finColor, 0.9);
+  // Верхний луч хвоста для объёма.
+  tri([tailRoot, 0, 0.015], [tailRoot - tailLength * 0.94, tailHeight * 0.96, 0.03], [tailRoot - tailLength * 0.5, 0, 0.02], finColor, 0.82);
+
+  const topAt = (x) => {
+    const t = clamp(x / length + 0.5, 0, 1);
+    return height * fishProfile(t) + Math.sin(Math.PI * t) * height * 0.06;
+  };
+  const bottomAt = (x) => {
+    const t = clamp(x / length + 0.5, 0, 1);
+    return -height * fishProfile(t) + Math.sin(Math.PI * t) * height * 0.06;
+  };
+
+  // Спинной плавник.
+  const dorsalA = [length * 0.13, topAt(length * 0.13), 0];
+  const dorsalPeak = [length * 0.01, height * 1.58, 0];
+  const dorsalB = [-length * 0.2, topAt(-length * 0.2), 0];
+  const dorsalInner = [-length * 0.02, topAt(-length * 0.02) + 0.01, 0];
+  tri(dorsalA, dorsalPeak, dorsalInner, finColor, 1.05);
+  tri(dorsalInner, dorsalPeak, dorsalB, finColor, 0.95);
+
+  // Анальный плавник.
+  tri([-length * 0.12, bottomAt(-length * 0.12), 0], [-length * 0.24, bottomAt(-length * 0.24) - height * 0.5, 0], [-length * 0.29, bottomAt(-length * 0.29), 0], finColor, 0.85);
+
+  // Грудные плавники по бокам.
+  for (const side of [-1, 1]) {
+    tri(
+      [length * 0.16, 0.02 * height, side * width * 0.82],
+      [length * 0.0, -0.12 * height, side * width * 1.9],
+      [length * 0.08, 0.16 * height, side * width * 1.15],
+      finColor,
+      side > 0 ? 0.95 : 1.08
+    );
+  }
+
+  // Глаза: тёмный диск с бликом — главный признак «рыбы» в силуэте.
+  const eyeColor = new THREE.Color(0x0a0f13);
+  const glintColor = new THREE.Color(0xf4fbff);
+  const eyeX = length * 0.31;
+  const eyeT = clamp(eyeX / length + 0.5, 0, 1);
+  const eyeProfile = fishProfile(eyeT);
+  const eyeY = height * 0.09;
+  const eyeRadius = height * 0.115;
+
+  for (const side of [-1, 1]) {
+    const eyeZ = side * width * eyeProfile * 0.94;
+    const segs = 8;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      tri(
+        [eyeX, eyeY, eyeZ],
+        [eyeX + Math.cos(a0) * eyeRadius, eyeY + Math.sin(a0) * eyeRadius, eyeZ + side * 0.004],
+        [eyeX + Math.cos(a1) * eyeRadius, eyeY + Math.sin(a1) * eyeRadius, eyeZ + side * 0.004],
+        eyeColor,
+        1
+      );
+    }
+    tri(
+      [eyeX + eyeRadius * 0.18, eyeY + eyeRadius * 0.24, eyeZ + side * 0.008],
+      [eyeX + eyeRadius * 0.58, eyeY + eyeRadius * 0.02, eyeZ + side * 0.008],
+      [eyeX + eyeRadius * 0.2, eyeY - eyeRadius * 0.24, eyeZ + side * 0.008],
+      glintColor,
+      1
+    );
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+
+  return { geometry, length, height, width, palette };
+}
+
+function buildFishMaterial(length, waveAmp) {
+  const uniforms = {
+    uPhase: { value: 0 },
+    uWaveK: { value: CONFIG.fish.waveK },
+    uWaveAmp: { value: waveAmp },
+    uFishLen: { value: length },
+    uHighlight: { value: 0 }
+  };
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.38,
+    metalness: 0.12,
+    side: THREE.DoubleSide
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uPhase = uniforms.uPhase;
+    shader.uniforms.uWaveK = uniforms.uWaveK;
+    shader.uniforms.uWaveAmp = uniforms.uWaveAmp;
+    shader.uniforms.uFishLen = uniforms.uFishLen;
+    shader.uniforms.uHighlight = uniforms.uHighlight;
+
+    shader.vertexShader = `
+      uniform float uPhase;
+      uniform float uWaveK;
+      uniform float uWaveAmp;
+      uniform float uFishLen;
+      uniform float uHighlight;
+      varying float vFishHighlight;
+    ` + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float fishTail = clamp( ( 0.5 * uFishLen - position.x ) / uFishLen, 0.0, 1.0 );
+      float fishWeight = pow( fishTail, 1.9 );
+      float fishWave = sin( position.x * uWaveK + uPhase ) * uWaveAmp * fishWeight;
+      transformed.z += fishWave;
+      transformed.y += cos( position.x * uWaveK + uPhase ) * uWaveAmp * 0.18 * fishWeight;
+      vFishHighlight = uHighlight;`
+    );
+
+    shader.fragmentShader = `
+      uniform float uHighlight;
+      varying float vFishHighlight;
+    ` + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3( 1.0, 0.68, 0.32 ) * vFishHighlight * 0.85;`
+    );
+
+    material.userData.shader = shader;
+  };
+  material.customProgramCacheKey = () => 'fish-v1';
+  material.userData.uniforms = uniforms;
+  material.userData.palette = null;
+  return material;
+}
+
+function makeFishName(rng) {
+  const syllables = CONFIG.names.syllables;
+  const count = rng.int(2, 3);
+  let name = '';
+  for (let i = 0; i < count; i++) name += rng.pick(syllables);
+  return name;
+}
+
+function buildFishes(rng) {
+  const group = new THREE.Group();
+  group.name = 'fishes';
+  world.add(group);
+
+  const count = clamp(state.fishCount, CONFIG.fish.min, CONFIG.fish.max);
+  const bounds = {
+    minX: -TANK_HALF_W + CONFIG.fish.wallMargin,
+    maxX: TANK_HALF_W - CONFIG.fish.wallMargin,
+    minY: CONFIG.fish.verticalMargin,
+    maxY: TANK.waterLevel - 0.35,
+    minZ: -TANK_HALF_D + CONFIG.fish.wallMargin,
+    maxZ: TANK_HALF_D - CONFIG.fish.wallMargin
+  };
+
+  for (let i = 0; i < count; i++) {
+    const { geometry, length, height, width, palette } = buildFishGeometry(rng);
+    registry.trackGeometry(geometry);
+    const waveAmp = rng.range(CONFIG.fish.waveAmp[0], CONFIG.fish.waveAmp[1]) * (0.55 + length);
+    const material = registry.trackMaterial(buildFishMaterial(length, waveAmp));
+    material.userData.palette = palette;
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'fish';
+    mesh.castShadow = !isCoarsePointer;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+
+    const position = new THREE.Vector3(
+      rng.range(bounds.minX + 0.4, bounds.maxX - 0.4),
+      rng.range(bounds.minY + 0.35, bounds.maxY - 0.35),
+      rng.range(bounds.minZ + 0.3, bounds.maxZ - 0.3)
+    );
+    mesh.position.copy(position);
+
+    const angle = rng.range(0, Math.PI * 2);
+    const velocity = new THREE.Vector3(
+      Math.cos(angle) * rng.range(0.5, 1.0),
+      rng.range(-0.12, 0.12),
+      Math.sin(angle) * rng.range(0.5, 1.0)
+    );
+
+    const fish = {
+      mesh,
+      material,
+      uniforms: material.userData.uniforms,
+      position,
+      velocity,
+      length,
+      height,
+      width,
+      palette,
+      speed: rng.range(CONFIG.fish.speed[0], CONFIG.fish.speed[1]),
+      accel: rng.range(1.4, 2.4),
+      wanderTimer: rng.range(0, 2.5),
+      wanderDir: new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)),
+      wanderPhase: rng.range(0, Math.PI * 2),
+      steering: new THREE.Vector3(),
+      want: new THREE.Vector3(),
+      highlight: 0,
+      name: makeFishName(rng),
+      species: rng.pick(CONFIG.names.species),
+      temper: rng.pick(CONFIG.names.tempers),
+      note: rng.pick(CONFIG.names.notes),
+      sizeCm: Math.round(length * 13.5),
+      rng: makeRng((state.seed + i * 7919) >>> 0)
+    };
+
+    // Ориентация по начальной скорости.
+    orientFish(fish, velocity, 1);
+    mesh.userData.fish = fish;
+    fishes.push(fish);
+    fishMeshes.push(mesh);
+  }
+
+  return group;
+}
+
+const fishUp = new THREE.Vector3(0, 1, 0);
+const fishBasisX = new THREE.Vector3();
+const fishBasisY = new THREE.Vector3();
+const fishBasisZ = new THREE.Vector3();
+const fishMatrix = new THREE.Matrix4();
+const fishTargetQuat = new THREE.Quaternion();
+const fishDir = new THREE.Vector3();
+
+function orientFish(fish, velocity, k) {
+  fishDir.copy(velocity);
+  if (fishDir.lengthSq() < 0.000001) fishDir.set(1, 0, 0);
+  fishDir.normalize();
+  fishBasisX.copy(fishDir);
+  fishBasisY.copy(fishUp).addScaledVector(fishBasisX, -fishUp.dot(fishBasisX));
+  if (fishBasisY.lengthSq() < 0.001) fishBasisY.set(0, 1, 0);
+  fishBasisY.normalize();
+  fishBasisZ.crossVectors(fishBasisX, fishBasisY).normalize();
+  fishMatrix.makeBasis(fishBasisX, fishBasisY, fishBasisZ);
+  fishTargetQuat.setFromRotationMatrix(fishMatrix);
+  if (k >= 1) {
+    fish.mesh.quaternion.copy(fishTargetQuat);
+  } else {
+    fish.mesh.quaternion.slerp(fishTargetQuat, k);
+  }
+}
+
+const fishBounds = {
+  minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0
+};
+
+function updateFishes(dt) {
+  fishBounds.minX = -TANK_HALF_W + CONFIG.fish.wallMargin;
+  fishBounds.maxX = TANK_HALF_W - CONFIG.fish.wallMargin;
+  fishBounds.minY = CONFIG.fish.verticalMargin;
+  fishBounds.maxY = TANK.waterLevel - 0.35;
+  fishBounds.minZ = -TANK_HALF_D + CONFIG.fish.wallMargin;
+  fishBounds.maxZ = TANK_HALF_D - CONFIG.fish.wallMargin;
+
+  const margin = 1.05;
+
+  for (const fish of fishes) {
+    const want = fish.want.set(0, 0, 0);
+
+    // Блуждание: плавно меняющееся направление.
+    fish.wanderTimer -= dt;
+    if (fish.wanderTimer <= 0) {
+      fish.wanderTimer = 1.4 + fish.rng.next() * 2.4;
+      fish.wanderPhase += (fish.rng.next() - 0.5) * 2.2;
+      fish.wanderDir.set(Math.cos(fish.wanderPhase), (fish.rng.next() - 0.5) * 0.35, Math.sin(fish.wanderPhase));
+    }
+    want.addScaledVector(fish.wanderDir, 1);
+
+    // Мягкое отталкивание от стенок.
+    const p = fish.position;
+    if (p.x < fishBounds.minX + margin) want.x += ((fishBounds.minX + margin) - p.x) / margin * 2.4;
+    if (p.x > fishBounds.maxX - margin) want.x -= (p.x - (fishBounds.maxX - margin)) / margin * 2.4;
+    if (p.z < fishBounds.minZ + margin) want.z += ((fishBounds.minZ + margin) - p.z) / margin * 2.4;
+    if (p.z > fishBounds.maxZ - margin) want.z -= (p.z - (fishBounds.maxZ - margin)) / margin * 2.4;
+    if (p.y < fishBounds.minY + 0.55) want.y += ((fishBounds.minY + 0.55) - p.y) / 0.55 * 2.8;
+    if (p.y > fishBounds.maxY - 0.55) want.y -= (p.y - (fishBounds.maxY - 0.55)) / 0.55 * 2.8;
+
+    // Ближайший корм в радиусе чувств.
+    let targetFood = null;
+    let bestDistance = CONFIG.fish.foodSense;
+    for (const food of foodParticles) {
+      if (food.dead) continue;
+      const distance = fish.position.distanceTo(food.position);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        targetFood = food;
+      }
+    }
+    if (targetFood) {
+      fish.steering.copy(targetFood.position).sub(fish.position);
+      const distance = Math.max(fish.steering.length(), 0.001);
+      fish.steering.divideScalar(distance);
+      want.addScaledVector(fish.steering, distance < 1.6 ? 1.3 : 2.1);
+      if (bestDistance < CONFIG.fish.eatRadius + targetFood.radius) {
+        targetFood.dead = true;
+        fish.wanderTimer = 0.7;
+        fish.velocity.multiplyScalar(1.08);
+      }
+    }
+
+    want.normalize();
+    const desiredSpeed = fish.speed * (targetFood ? 1.35 : 1);
+    fish.steering.copy(want).multiplyScalar(desiredSpeed).sub(fish.velocity);
+    const maxSteer = fish.accel * dt;
+    if (fish.steering.lengthSq() > maxSteer * maxSteer) fish.steering.setLength(maxSteer);
+    fish.velocity.add(fish.steering);
+
+    const speed = fish.velocity.length();
+    const minSpeed = 0.32;
+    const maxSpeed = fish.speed * 1.75;
+    if (speed < minSpeed) fish.velocity.setLength(minSpeed);
+    else if (speed > maxSpeed) fish.velocity.setLength(maxSpeed);
+    // Рыбы плавают преимущественно горизонтально, высоту меняют мягко.
+    fish.velocity.y = clamp(fish.velocity.y, -0.42, 0.42);
+
+    p.addScaledVector(fish.velocity, dt);
+
+    // Жёсткие границы: не выходим из воды и аквариума.
+    let bounced = false;
+    if (p.x < fishBounds.minX) { p.x = fishBounds.minX; fish.velocity.x = Math.abs(fish.velocity.x) * 0.6; bounced = true; }
+    if (p.x > fishBounds.maxX) { p.x = fishBounds.maxX; fish.velocity.x = -Math.abs(fish.velocity.x) * 0.6; bounced = true; }
+    if (p.z < fishBounds.minZ) { p.z = fishBounds.minZ; fish.velocity.z = Math.abs(fish.velocity.z) * 0.6; bounced = true; }
+    if (p.z > fishBounds.maxZ) { p.z = fishBounds.maxZ; fish.velocity.z = -Math.abs(fish.velocity.z) * 0.6; bounced = true; }
+    if (p.y < fishBounds.minY) { p.y = fishBounds.minY; fish.velocity.y = Math.abs(fish.velocity.y) * 0.6; bounced = true; }
+    if (p.y > fishBounds.maxY) { p.y = fishBounds.maxY; fish.velocity.y = -Math.abs(fish.velocity.y) * 0.6; bounced = true; }
+    if (bounced) fish.wanderDir.set(fish.velocity.x, fish.velocity.y * 0.4, fish.velocity.z).normalize();
+
+    fish.mesh.position.copy(p);
+
+    // Ориентация: плавно поворачиваем к направлению скорости.
+    orientFish(fish, fish.velocity, 1 - Math.exp(-CONFIG.fish.turn * dt));
+
+    // Волна тела: фазу интегрируем на CPU, чтобы не было рывков.
+    const crestSpeed = 1.6 + fish.velocity.length() * 4.6;
+    fish.uniforms.uPhase.value += dt * crestSpeed;
+    fish.highlight = damp(fish.highlight, state.selectedFish === fish ? 1 : 0, 5.5, dt);
+    fish.uniforms.uHighlight.value = fish.highlight;
+  }
+}
+
+
+// ------------------------------------------------------------
+// 6.9. ПУЗЫРЬКИ
+// ------------------------------------------------------------
+function buildBubbles(rng) {
+  const count = CONFIG.bubbles.count;
+  const geometry = registry.trackGeometry(new THREE.SphereGeometry(1, 8, 6));
+  const material = registry.trackMaterial(new THREE.MeshBasicMaterial({
+    color: 0xcdefff,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    fog: true
+  }));
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.name = 'bubbles';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    items.push({
+      position: new THREE.Vector3(
+        rng.range(-TANK_HALF_W + 0.5, TANK_HALF_W - 0.5),
+        rng.range(0.3, TANK.waterLevel),
+        rng.range(-TANK_HALF_D + 0.5, TANK_HALF_D - 0.5)
+      ),
+      radius: rng.range(CONFIG.bubbles.size[0], CONFIG.bubbles.size[1]),
+      speed: rng.range(CONFIG.bubbles.speed[0], CONFIG.bubbles.speed[1]),
+      phase: rng.range(0, Math.PI * 2),
+      pop: 0
+    });
+  }
+
+  world.add(mesh);
+  bubbles = {
+    mesh,
+    items,
+    rng: makeRng((state.seed ^ 0x9e3779b9) >>> 0),
+    matrix: new THREE.Matrix4(),
+    quat: new THREE.Quaternion(),
+    scale: new THREE.Vector3()
+  };
+}
+
+function respawnBubble(item, rng) {
+  item.position.set(
+    rng.range(-TANK_HALF_W + 0.55, TANK_HALF_W - 0.55),
+    rng.range(0.22, 0.7),
+    rng.range(-TANK_HALF_D + 0.55, TANK_HALF_D - 0.55)
+  );
+  item.radius = rng.range(CONFIG.bubbles.size[0], CONFIG.bubbles.size[1]);
+  item.speed = rng.range(CONFIG.bubbles.speed[0], CONFIG.bubbles.speed[1]);
+  item.phase = rng.range(0, Math.PI * 2);
+  item.pop = 0;
+}
+
+function updateBubbles(dt) {
+  if (!bubbles) return;
+  const time = state.elapsed;
+  const { mesh, items, rng, matrix, quat, scale } = bubbles;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    let visualScale = item.radius;
+
+    if (item.pop > 0) {
+      item.pop -= dt;
+      const k = 1 - Math.max(item.pop, 0) / 0.18;
+      visualScale = item.radius * (1 + k * 4.5);
+      if (item.pop <= 0) respawnBubble(item, rng);
+    } else {
+      item.position.y += item.speed * dt;
+      item.position.x += Math.sin(time * 1.8 + item.phase) * 0.075 * dt;
+      item.position.z += Math.cos(time * 1.45 + item.phase * 1.3) * 0.06 * dt;
+      if (item.position.y >= TANK.waterLevel - 0.04) {
+        item.pop = 0.18;
+        visualScale = item.radius * 1.05;
+      }
+    }
+
+    scale.set(visualScale, visualScale, visualScale);
+    matrix.compose(item.position, quat, scale);
+    mesh.setMatrixAt(i, matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+// ------------------------------------------------------------
+// 6.10. КОРМ
+// ------------------------------------------------------------
+const FOOD_CAPACITY = 96;
+
+function buildFoodSystem() {
+  const geometry = registry.trackGeometry(new THREE.SphereGeometry(1, 6, 4));
+  const material = registry.trackMaterial(new THREE.MeshBasicMaterial({
+    color: 0xffb15e,
+    fog: true
+  }));
+  const mesh = new THREE.InstancedMesh(geometry, material, FOOD_CAPACITY);
+  mesh.name = 'food';
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  foodSystem = {
+    mesh,
+    rng: makeRng((state.seed ^ 0x85ebca6b) >>> 0),
+    matrix: new THREE.Matrix4(),
+    quat: new THREE.Quaternion(),
+    scale: new THREE.Vector3()
+  };
+
+  foodParticles = [];
+  for (let i = 0; i < FOOD_CAPACITY; i++) {
+    foodParticles.push({
+      position: new THREE.Vector3(0, -5, 0),
+      velocity: new THREE.Vector3(),
+      radius: 0.04,
+      phase: 0,
+      life: 0,
+      dead: true,
+      resting: false
+    });
+  }
+
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < FOOD_CAPACITY; i++) mesh.setMatrixAt(i, hidden);
+  mesh.instanceMatrix.needsUpdate = true;
+
+  world.add(mesh);
+}
+
+function spawnFood(point, count) {
+  if (!foodSystem) return;
+  const rng = foodSystem.rng;
+  let spawned = 0;
+  for (const particle of foodParticles) {
+    if (!particle.dead) continue;
+    particle.dead = false;
+    particle.resting = false;
+    particle.life = CONFIG.food.life;
+    particle.radius = rng.range(CONFIG.food.size[0], CONFIG.food.size[1]);
+    particle.phase = rng.range(0, Math.PI * 2);
+    particle.position.set(
+      point.x + rng.range(-0.38, 0.38),
+      TANK.waterLevel - 0.06 + rng.range(-0.08, 0.08),
+      point.z + rng.range(-0.38, 0.38)
+    );
+    particle.velocity.set(
+      rng.range(-0.1, 0.1),
+      -rng.range(0.12, 0.3),
+      rng.range(-0.1, 0.1)
+    );
+    spawned++;
+    if (spawned >= count) break;
+  }
+}
+
+function updateFood(dt) {
+  if (!foodSystem) return;
+  const { mesh, matrix, quat, scale } = foodSystem;
+  const time = state.elapsed;
+
+  for (let i = 0; i < foodParticles.length; i++) {
+    const particle = foodParticles[i];
+    if (particle.dead) {
+      scale.set(0, 0, 0);
+      matrix.compose(particle.position, quat, scale);
+      mesh.setMatrixAt(i, matrix);
+      continue;
+    }
+
+    particle.life -= dt;
+    if (particle.life <= 0) {
+      particle.dead = true;
+      scale.set(0, 0, 0);
+      matrix.compose(particle.position, quat, scale);
+      mesh.setMatrixAt(i, matrix);
+      continue;
+    }
+
+    if (!particle.resting) {
+      particle.velocity.y = Math.max(particle.velocity.y - 0.32 * dt, -0.62);
+      particle.position.addScaledVector(particle.velocity, dt);
+      particle.position.x += Math.sin(time * 1.7 + particle.phase) * 0.08 * dt;
+      particle.position.z += Math.cos(time * 1.4 + particle.phase) * 0.07 * dt;
+
+      const floor = sandHeightAt(particle.position.x, particle.position.z) + particle.radius;
+      if (particle.position.y <= floor) {
+        particle.position.y = floor;
+        particle.velocity.set(0, 0, 0);
+        particle.resting = true;
+      }
+    }
+
+    scale.setScalar(particle.radius);
+    matrix.compose(particle.position, quat, scale);
+    mesh.setMatrixAt(i, matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+// ------------------------------------------------------------
+// 6.11. ВЫБОР РЫБЫ, КАРТОЧКА, КЛИК ПО СЦЕНЕ
+// ------------------------------------------------------------
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TANK.waterLevel);
+const clickPoint = new THREE.Vector3();
+
+function selectFish(fish) {
+  state.selectedFish = fish;
+  dom.fishSpecies.textContent = fish.species;
+  dom.fishName.textContent = fish.name;
+  dom.fishSpeciesText.textContent = fish.species;
+  dom.fishSize.textContent = `${fish.sizeCm} см`;
+  dom.fishTemper.textContent = fish.temper;
+  dom.fishNote.textContent = fish.note;
+  dom.fishCard.classList.add('open');
+  playClickSound();
+  if (window.innerWidth <= 820) {
+    dom.panel.classList.remove('open');
+    dom.panelToggle.setAttribute('aria-expanded', 'false');
+    dom.panelToggle.textContent = 'Настройки';
+  }
+}
+
+function deselectFish() {
+  state.selectedFish = null;
+  dom.fishCard.classList.remove('open');
+}
+
+function handleCanvasClick(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointerNdc.set(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(pointerNdc, camera);
+
+  const hits = raycaster.intersectObjects(fishMeshes, false);
+  if (hits.length > 0) {
+    selectFish(hits[0].object.userData.fish);
+    return;
+  }
+
+  if (state.feedMode) {
+    if (raycaster.ray.intersectPlane(waterPlane, clickPoint)) {
+      clickPoint.x = clamp(clickPoint.x, -TANK_HALF_W + 0.45, TANK_HALF_W - 0.45);
+      clickPoint.z = clamp(clickPoint.z, -TANK_HALF_D + 0.45, TANK_HALF_D - 0.45);
+      spawnFood(clickPoint, CONFIG.food.perClick);
+      playFeedSound();
+    }
+    return;
+  }
+
+  deselectFish();
+}
+
+let pointerDown = null;
+dom.canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== undefined && event.button !== 0) return;
+  pointerDown = { x: event.clientX, y: event.clientY, time: performance.now(), id: event.pointerId };
+});
+dom.canvas.addEventListener('pointerup', (event) => {
+  if (!pointerDown || pointerDown.id !== event.pointerId) return;
+  const dx = event.clientX - pointerDown.x;
+  const dy = event.clientY - pointerDown.y;
+  const elapsed = performance.now() - pointerDown.time;
+  pointerDown = null;
+  if (Math.hypot(dx, dy) < 6 && elapsed < 700) {
+    handleCanvasClick(event.clientX, event.clientY);
+  }
+});
+dom.canvas.addEventListener('pointercancel', () => { pointerDown = null; });
+dom.canvas.addEventListener('pointerleave', () => { pointerDown = null; });
+
+function rebuildWorld() {
+  for (let i = world.children.length - 1; i >= 0; i--) {
+    world.remove(world.children[i]);
+  }
+  fishes = [];
+  fishMeshes = [];
+  foodParticles = [];
+  foodSystem = null;
+  bubbles = null;
+  waterSurface = null;
+  causticMaterials = [];
+  timeUniforms = [];
+  state.selectedFish = null;
+  dom.fishCard.classList.remove('open');
+
+  registry.disposeAll();
+
+  buildTank(state.rng);
+  buildSand(state.rng);
+  buildRocks(state.rng);
+  buildPlants(state.rng);
+  buildWater(state.rng);
+  buildBubbles(state.rng);
+  buildFoodSystem();
+  buildFishes(state.rng);
+
+  setUiSeed(state.seed);
+}
+
+function updateWorld(dt) {
+  const t = state.elapsed;
+  for (const uniform of timeUniforms) uniform.value = t;
+  for (const mat of causticMaterials) {
+    const shader = mat.userData.shader;
+    if (shader) shader.uniforms.uTime.value = t;
+  }
+  updateBubbles(dt);
+  updateFishes(dt);
+  updateFood(dt);
+}
+
+// ============================================================
+// 7. ДЕНЬ / НОЧЬ, ЯРКОСТЬ
+// ============================================================
+const dayColor = new THREE.Color();
+const nightColor = new THREE.Color();
+const fogDayColor = new THREE.Color(CONFIG.lighting.fogDay);
+const fogNightColor = new THREE.Color(CONFIG.lighting.fogNight);
+const bgDayColor = new THREE.Color(CONFIG.lighting.bgDay);
+const bgNightColor = new THREE.Color(CONFIG.lighting.bgNight);
+
+function updateLighting(dt) {
+  state.dayFactor = damp(state.dayFactor, state.dayTarget, 1.6, dt);
+  const d = clamp(state.dayFactor, 0, 1);
+  const l = CONFIG.lighting;
+
+  hemi.color.copy(dayColor.setHex(l.daySky)).lerp(nightColor.setHex(l.nightSky), 1 - d);
+  hemi.groundColor.copy(dayColor.setHex(l.dayGround)).lerp(nightColor.setHex(l.nightGround), 1 - d);
+  hemi.intensity = lerp(l.nightHemi, l.dayHemi, d);
+  ambient.intensity = lerp(l.nightAmbient, l.dayAmbient, d);
+
+  sun.color.copy(dayColor.setHex(l.daySun)).lerp(nightColor.setHex(l.nightSun), 1 - d);
+  sun.intensity = lerp(l.nightSunIntensity, l.daySunIntensity, d);
+
+  pointCool.intensity = lerp(l.nightPoint, l.dayPoint, d);
+  pointWarm.intensity = lerp(12, 8, d);
+
+  scene.fog.color.copy(fogDayColor).lerp(fogNightColor, 1 - d);
+  scene.background.copy(bgDayColor).lerp(bgNightColor, 1 - d);
+  backdropMaterial.color.setRGB(lerp(0.44, 1, d), lerp(0.56, 1, d), lerp(0.7, 1, d));
+
+  for (const mat of causticMaterials) {
+    const shader = mat.userData.shader;
+    if (shader) shader.uniforms.uCausticStrength.value = CONFIG.water.causticStrength * lerp(0.34, 1, d);
+  }
+}
+
+// ============================================================
+// 8. ЗВУК: процедурный гул, вода, пузырьки, отклики
+// ============================================================
+const audio = {
+  ctx: null,
+  master: null,
+  humGain: null,
+  waterGain: null,
+  enabled: false,
+  nextBubble: 3,
+  rng: makeRng((CONFIG.seed ^ 0x27d4eb2f) >>> 0)
+};
+
+function initAudio() {
+  if (audio.ctx) return;
+  const Ctx = window.AudioContext;
+  if (!Ctx) return;
+
+  const ctx = new Ctx();
+  audio.ctx = ctx;
+
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+  audio.master = master;
+
+  // Фоновый гул воды: два низких осциллятора и медленная модуляция.
+  const humGain = ctx.createGain();
+  humGain.gain.value = CONFIG.audio.hum;
+  const humFilter = ctx.createBiquadFilter();
+  humFilter.type = 'lowpass';
+  humFilter.frequency.value = 240;
+  humFilter.Q.value = 0.7;
+  humGain.connect(humFilter);
+  humFilter.connect(master);
+  audio.humGain = humGain;
+
+  const humA = ctx.createOscillator();
+  humA.type = 'sine';
+  humA.frequency.value = 54;
+  const humB = ctx.createOscillator();
+  humB.type = 'sine';
+  humB.frequency.value = 81;
+  const humMix = ctx.createGain();
+  humMix.gain.value = 0.5;
+  humA.connect(humMix);
+  humB.connect(humMix);
+  humMix.connect(humGain);
+  humA.start();
+  humB.start();
+
+  const lfo = ctx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.value = 0.055;
+  const lfoGain = ctx.createGain();
+  lfoGain.gain.value = CONFIG.audio.hum * 0.35;
+  lfo.connect(lfoGain);
+  lfoGain.connect(humGain.gain);
+  lfo.start();
+
+  // Шум медленного течения.
+  const seconds = 3;
+  const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  const noiseRng = makeRng(424242);
+  let last = 0;
+  for (let i = 0; i < data.length; i++) {
+    const white = noiseRng.next() * 2 - 1;
+    last = last * 0.96 + white * 0.04;
+    data[i] = last * 3.2;
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  noise.loop = true;
+  const noiseFilter = ctx.createBiquadFilter();
+  noiseFilter.type = 'bandpass';
+  noiseFilter.frequency.value = 620;
+  noiseFilter.Q.value = 0.6;
+  const waterGain = ctx.createGain();
+  waterGain.gain.value = CONFIG.audio.water;
+  noise.connect(noiseFilter);
+  noiseFilter.connect(waterGain);
+  waterGain.connect(master);
+  noise.start();
+  audio.waterGain = waterGain;
+}
+
+function audioBlip(freqStart, freqEnd, duration, volume, type = 'sine') {
+  if (!audio.enabled || !audio.ctx) return;
+  const ctx = audio.ctx;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  const gain = ctx.createGain();
+  osc.frequency.setValueAtTime(freqStart, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(freqEnd, 20), now + duration);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(volume, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain);
+  gain.connect(audio.master);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+function playBubbleSound() {
+  const base = audio.rng.range(520, 1100);
+  audioBlip(base, base * 2.4, 0.11, CONFIG.audio.master * 0.16);
+}
+
+function playClickSound() {
+  audioBlip(720, 360, 0.09, CONFIG.audio.master * 0.22, 'triangle');
+}
+
+function playFeedSound() {
+  audioBlip(300, 170, 0.14, CONFIG.audio.master * 0.18, 'sine');
+}
+
+async function toggleAudio() {
+  initAudio();
+  if (!audio.ctx) {
+    showToast('Браузер не поддерживает Web Audio');
+    return;
+  }
+  if (!audio.enabled) {
+    try {
+      await audio.ctx.resume();
+    } catch (err) {
+      showToast('Не удалось включить звук');
+      return;
+    }
+    audio.enabled = true;
+    audio.master.gain.setTargetAtTime(CONFIG.audio.master, audio.ctx.currentTime, 0.25);
+    audio.nextBubble = 1.2;
+    dom.soundBtn.textContent = 'Звук включён';
+    dom.soundBtn.setAttribute('aria-pressed', 'true');
+    showToast('Звук включён');
+  } else {
+    audio.enabled = false;
+    audio.master.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.12);
+    dom.soundBtn.textContent = 'Звук выключен';
+    dom.soundBtn.setAttribute('aria-pressed', 'false');
+    showToast('Звук выключен');
+    setTimeout(() => {
+      if (!audio.enabled && audio.ctx) audio.ctx.suspend();
+    }, 220);
+  }
+}
+
+dom.soundBtn.addEventListener('click', toggleAudio);
+
+function updateAudio(dt) {
+  if (!audio.enabled || !audio.ctx) return;
+  audio.nextBubble -= dt;
+  if (audio.nextBubble <= 0) {
+    audio.nextBubble = audio.rng.range(CONFIG.audio.bubbleEvery[0], CONFIG.audio.bubbleEvery[1]);
+    playBubbleSound();
+  }
+}
+
+// ============================================================
+// 9. UI
+// ============================================================
+function setUiSeed(seed) {
+  const text = `seed ${seed}`;
+  dom.seedLabel.textContent = text;
+  dom.brandSeed.textContent = text;
+}
+
+function closeHints() {
+  dom.hint.classList.add('hidden');
+}
+
+dom.hintClose.addEventListener('click', closeHints);
+dom.helpBtn.addEventListener('click', () => dom.hint.classList.remove('hidden'));
+
+dom.brightness.addEventListener('input', () => {
+  const v = Number(dom.brightness.value) / 100;
+  renderer.toneMappingExposure = 0.1 + v * 0.9;
+  dom.brightnessOut.textContent = `${Math.round(v * 100)}%`;
+});
+
+dom.speed.addEventListener('input', () => {
+  state.animSpeed = Number(dom.speed.value) / 100;
+  dom.speedOut.textContent = `${formatDecimal(state.animSpeed)}×`;
+});
+
+function setDayNight(isDay) {
+  state.dayTarget = isDay ? 1 : 0;
+  dom.dayBtn.classList.toggle('active', isDay);
+  dom.nightBtn.classList.toggle('active', !isDay);
+  dom.dayBtn.setAttribute('aria-pressed', String(isDay));
+  dom.nightBtn.setAttribute('aria-pressed', String(!isDay));
+}
+dom.dayBtn.addEventListener('click', () => setDayNight(true));
+dom.nightBtn.addEventListener('click', () => setDayNight(false));
+
+dom.fishCount.addEventListener('input', () => {
+  state.fishCount = Number(dom.fishCount.value);
+  dom.fishCountOut.textContent = String(state.fishCount);
+});
+dom.fishCount.addEventListener('change', () => {
+  rebuildWorld();
+  showToast(`В аквариуме ${state.fishCount} рыб`);
+});
+
+dom.pauseBtn.addEventListener('click', () => {
+  state.paused = !state.paused;
+  dom.pauseBtn.setAttribute('aria-pressed', String(state.paused));
+  dom.pauseBtn.textContent = state.paused ? 'Продолжить' : 'Пауза';
+  showToast(state.paused ? 'Сцена на паузе' : 'Сцена продолжается');
+});
+
+let cameraTween = null;
+let userMovedCamera = false;
+function resetCamera(instant = false) {
+  const home = homeView();
+  const toPos = home.position;
+  const toTarget = home.target;
+  if (instant) {
+    camera.position.copy(toPos);
+    controls.target.copy(toTarget);
+    cameraTween = null;
+    controls.update();
+    return;
+  }
+  // Гасим инерцию вращения: без этого OrbitControls уведёт камеру от домашнего ракурса.
+  const fromPos = camera.position.clone();
+  const fromTarget = controls.target.clone();
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
+  camera.position.copy(fromPos);
+  controls.target.copy(fromTarget);
+  cameraTween = { t: 0, fromPos, fromTarget, toPos, toTarget };
+}
+dom.resetCamBtn.addEventListener('click', () => {
+  userMovedCamera = false;
+  resetCamera(false);
+  showToast('Камера возвращается к обзору');
+});
+controls.addEventListener('start', () => { cameraTween = null; userMovedCamera = true; });
+
+dom.reseedBtn.addEventListener('click', () => {
+  state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
+  state.rng = makeRng(state.seed);
+  state.noise = makeNoise2D(state.rng);
+  state.selectedFish = null;
+  dom.fishCard.classList.remove('open');
+  registry.disposeAll();
+  rebuildWorld();
+  setUiSeed(state.seed);
+  showToast('Аквариум перегенерирован');
+});
+
+dom.feedBtn.addEventListener('click', () => {
+  state.feedMode = !state.feedMode;
+  dom.feedBtn.setAttribute('aria-pressed', String(state.feedMode));
+  dom.feedBadge.classList.toggle('open', state.feedMode);
+  dom.canvas.classList.toggle('feed-mode', state.feedMode);
+  if (state.feedMode) closeHints();
+  showToast(state.feedMode ? 'Кликните по воде, чтобы бросить корм' : 'Кормление выключено');
+});
+dom.feedExit.addEventListener('click', () => {
+  state.feedMode = false;
+  dom.feedBtn.setAttribute('aria-pressed', 'false');
+  dom.feedBadge.classList.remove('open');
+  dom.canvas.classList.remove('feed-mode');
+});
+
+dom.fishClose.addEventListener('click', () => {
+  dom.fishCard.classList.remove('open');
+  state.selectedFish = null;
+});
+
+dom.panelToggle.addEventListener('click', () => {
+  const open = dom.panel.classList.toggle('open');
+  dom.panelToggle.setAttribute('aria-expanded', String(open));
+  dom.panelToggle.textContent = open ? 'Скрыть' : 'Настройки';
+});
+
+// ============================================================
+// 10. ЦИКЛ РЕНДЕРА
+// ============================================================
+window.addEventListener('resize', () => {
+  const dpr = Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  controls.maxDistance = Math.max(CONFIG.camera.maxDistance, homeView().distance * 1.1);
+  if (!userMovedCamera) {
+    const home = homeView();
+    camera.position.copy(home.position);
+    controls.target.copy(home.target);
+    controls.update();
+  }
+});
+
+let lastTime = performance.now();
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtRaw = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
+  lastTime = now;
+  const dt = state.paused ? 0 : dtRaw * state.animSpeed;
+
+  if (dt > 0) {
+    state.elapsed += dt;
+    updateWorld(dt);
+  }
+
+  if (cameraTween) {
+    cameraTween.t = Math.min(1, cameraTween.t + dtRaw * CONFIG.camera.resetSpeed);
+    const k = easeInOut(cameraTween.t);
+    camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, k);
+    controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, k);
+    if (cameraTween.t >= 1) cameraTween = null;
+  }
+
+  controls.update();
+  updateLighting(dtRaw);
+  updateAudio(dtRaw);
+  renderer.render(scene, camera);
+
+  state.frames++;
+  if (!state.ready && state.frames >= 2) {
+    state.ready = true;
+    document.body.classList.add('ready');
+    dom.canvas.dataset.ready = '1';
+  }
+}
+
+// ============================================================
+// 11. ПРОВЕРОЧНЫЙ API
+// ============================================================
+window.__aquarium = {
+  get ready() { return state.ready; },
+  get seed() { return state.seed; },
+  scene,
+  camera,
+  renderer,
+  controls,
+  world,
+  backdropRoot,
+  getState() {
+    return {
+      ready: state.ready,
+      seed: state.seed,
+      fishCount: fishes.length || state.fishCount,
+      food: foodParticles.filter((p) => !p.dead).length,
+      bubbles: bubbles ? bubbles.items.length : 0,
+      selected: state.selectedFish ? state.selectedFish.name : null,
+      paused: state.paused,
+      feedMode: state.feedMode,
+      dayFactor: state.dayFactor,
+      audio: audio.ctx ? (audio.enabled ? audio.ctx.state : 'off') : 'off',
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      width: renderer.domElement.width,
+      height: renderer.domElement.height
+    };
+  },
+  fishScreenPositions() {
+    const out = [];
+    const rect = renderer.domElement.getBoundingClientRect();
+    for (const fish of fishes) {
+      const p = fish.mesh.position.clone().project(camera);
+      if (p.z > 1) continue;
+      out.push({
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+        z: p.z
+      });
+    }
+    return out;
+  },
+  getFishPositions() {
+    return fishes.map((f) => ({ x: f.mesh.position.x, y: f.mesh.position.y, z: f.mesh.position.z }));
+  },
+  resetCamera,
+  closeCard() { dom.fishCard.classList.remove('open'); state.selectedFish = null; }
+};
+
+// ============================================================
+// 12. СТАРТ
+// ============================================================
+state.noise = makeNoise2D(state.rng);
+setUiSeed(state.seed);
+rebuildWorld();
+requestAnimationFrame((t) => {
+  lastTime = t;
+  frame(t);
+});
+</script>
+</body>
+</html>
